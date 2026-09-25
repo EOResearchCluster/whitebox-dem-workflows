@@ -18,7 +18,7 @@ to process the root `dem.tif`, or provide an input explicitly with
 `./run_all_workflows.sh path/to/dem.tif`. Run one stage with, for example,
 `./01_hydrology.sh path/to/dem.tif`; substitute the appropriate numbered
 workflow as needed. `python run_workflows.py --list` is a no-processing CLI
-smoke check.
+smoke check. Run `pixi run test` for the fake-tool workflow test suite.
 
 ## Coding Style & Naming Conventions
 
@@ -30,14 +30,13 @@ Preserve the numbered workflow filenames.
 
 ## Testing Guidelines
 
-This repository has no automated test suite, coverage target, formatter, or
-CI pipeline. Run `bash -n *.sh` and relevant Python help or list smoke
-commands. For workflow changes, use a small representative DEM and a
-disposable output directory, for example
+Run `pixi run test` for the fake-tool suite, and run `bash -n *.sh` plus the
+Python help/list smoke checks for static validation. For workflow changes, use
+a small representative DEM and a disposable output directory, for example
 `./01_hydrology.sh test-dem.tif /tmp/whitebox-hydrology`. Workflow signatures
 differ, so use each script header as authority. Inspect output rasters and
-logs: current runners may report success after an inner WhiteboxTools failure.
-Add focused regression tests under `tests/` when practical.
+logs after processing; required failures return nonzero, while optional steps
+may be skipped. Add focused regression tests under `tests/` when practical.
 
 ## Commit & Pull Request Guidelines
 

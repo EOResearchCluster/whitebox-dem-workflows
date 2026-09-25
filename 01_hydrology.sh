@@ -1,20 +1,27 @@
 #!/bin/bash
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/workflow_common.sh"
 
 # ============================================================================
 # HYDROLOGY WORKFLOW
 # Comprehensive hydrological analysis using WhiteboxTools
-# Usage: ./01_hydrology.sh [DEM_FILE] [OUTPUT_DIR]
+# Usage: ./01_hydrology.sh [DEM_FILE] [OUTPUT_DIR] [GEOMORPH_DIR]
 # ============================================================================
 
 # Configuration - use command-line args or defaults
 DEM="${1:-dem.tif}"
 OUTPUT_DIR="${2:-outputs/01_hydrology}"
+GEOMORPH_DIR="${3:-outputs/02_geomorphometry}"
+
+remove_skipped_output() {
+  rm -f -- "$1"
+}
 
 # Check if DEM exists
 if [ ! -f "$DEM" ]; then
   echo "ERROR: DEM file not found: $DEM"
-  echo "Usage: $0 [DEM_FILE] [OUTPUT_DIR]"
-  echo "Example: $0 mydem.tif outputs/01_hydrology"
+  echo "Usage: $0 [DEM_FILE] [OUTPUT_DIR] [GEOMORPH_DIR]"
+  echo "Example: $0 mydem.tif outputs/01_hydrology outputs/02_geomorphometry"
   exit 1
 fi
 
@@ -219,10 +226,15 @@ echo "[7/9] Topographic Wetness Indices..."
 
 # Topographic wetness index (TWI)
 echo "  - Calculating topographic wetness index (TWI)..."
-whitebox_tools --wd=. -r=WetnessIndex \
-  --sca="$OUTPUT_DIR/d8_flow_accum_sca.tif" \
-  --slope="outputs/02_geomorphometry/slope_degrees.tif" \
-  -o="$OUTPUT_DIR/wetness_index.tif" 2>/dev/null || echo "    (Skipped - requires slope from geomorphometry)"
+if [ -f "$GEOMORPH_DIR/slope_degrees.tif" ]; then
+  whitebox_tools --wd=. -r=WetnessIndex \
+    --sca="$OUTPUT_DIR/d8_flow_accum_sca.tif" \
+    --slope="$GEOMORPH_DIR/slope_degrees.tif" \
+    -o="$OUTPUT_DIR/wetness_index.tif"
+else
+  remove_skipped_output "$OUTPUT_DIR/wetness_index.tif"
+  echo "    (Skipped - requires slope from geomorphometry)"
+fi
 
 # ============================================================================
 # 8. STREAM POWER AND EROSION INDICES
@@ -232,19 +244,29 @@ echo "[8/9] Stream Power and Erosion Indices..."
 
 # Stream power index
 echo "  - Calculating stream power index..."
-whitebox_tools --wd=. -r=StreamPowerIndex \
-  --sca="$OUTPUT_DIR/d8_flow_accum_sca.tif" \
-  --slope="outputs/02_geomorphometry/slope_degrees.tif" \
-  -o="$OUTPUT_DIR/stream_power_index.tif" \
-  --exponent=1.0 2>/dev/null || echo "    (Skipped - requires slope from geomorphometry)"
+if [ -f "$GEOMORPH_DIR/slope_degrees.tif" ]; then
+  whitebox_tools --wd=. -r=StreamPowerIndex \
+    --sca="$OUTPUT_DIR/d8_flow_accum_sca.tif" \
+    --slope="$GEOMORPH_DIR/slope_degrees.tif" \
+    -o="$OUTPUT_DIR/stream_power_index.tif" \
+    --exponent=1.0
+else
+  remove_skipped_output "$OUTPUT_DIR/stream_power_index.tif"
+  echo "    (Skipped - requires slope from geomorphometry)"
+fi
 
 # Sediment transport index
 echo "  - Calculating sediment transport index..."
-whitebox_tools --wd=. -r=SedimentTransportIndex \
-  --sca="$OUTPUT_DIR/d8_flow_accum_sca.tif" \
-  --slope="outputs/02_geomorphometry/slope_degrees.tif" \
-  -o="$OUTPUT_DIR/sediment_transport_index.tif" \
-  --exponent=1.0 2>/dev/null || echo "    (Skipped - requires slope from geomorphometry)"
+if [ -f "$GEOMORPH_DIR/slope_degrees.tif" ]; then
+  whitebox_tools --wd=. -r=SedimentTransportIndex \
+    --sca="$OUTPUT_DIR/d8_flow_accum_sca.tif" \
+    --slope="$GEOMORPH_DIR/slope_degrees.tif" \
+    -o="$OUTPUT_DIR/sediment_transport_index.tif" \
+    --exponent=1.0
+else
+  remove_skipped_output "$OUTPUT_DIR/sediment_transport_index.tif"
+  echo "    (Skipped - requires slope from geomorphometry)"
+fi
 
 # ============================================================================
 # 9. UTILITY ANALYSES

@@ -15,14 +15,18 @@ Usage:
     python run_workflows.py --list             # List available workflows
 """
 
+import os
+import signal
 import subprocess
 import argparse
-import sys
-import os
 import time
+from itertools import count
 from pathlib import Path
 from datetime import datetime
 from typing import Final, TypedDict
+
+
+repo_root = Path(__file__).resolve().parent
 
 
 class WorkflowConfig(TypedDict):
@@ -62,10 +66,11 @@ class WorkflowManager:
     dem_file: Path
     log_dir: Path
     workflows: dict[str, WorkflowConfig]
+    _log_sequence = count(1)
 
     def __init__(self, dem_file: str = "dem.tif"):
         self.dem_file = Path(dem_file)
-        self.log_dir = Path("logs")
+        self.log_dir = repo_root / "logs"
         self.log_dir.mkdir(exist_ok=True)
 
         # Define workflows with their properties
@@ -135,6 +140,9 @@ class WorkflowManager:
             if result.returncode == 0:
                 self.print_success("WhiteboxTools found and accessible")
                 return True
+            self.print_error(
+                f"WhiteboxTools version check failed with return code {result.returncode}"
+            )
         except (subprocess.TimeoutExpired, FileNotFoundError):
             self.print_error(
                 "WhiteboxTools not found. Install with: pixi global install whitebox_tools"
@@ -143,9 +151,36 @@ class WorkflowManager:
 
         return False
 
-    def make_executable(self, script_path: str) -> None:
-        """Make script executable"""
-        _ = os.chmod(script_path, 0o755)
+    def build_workflow_command(self, workflow_key: str) -> list[str]:
+        workflow = self.workflows[workflow_key]
+        script = repo_root / workflow["script"]
+        output_dir = repo_root / workflow["output_dir"]
+
+        if workflow_key == "geomorphometry":
+            return ["bash", str(script), str(self.dem_file), str(output_dir)]
+        if workflow_key == "hydrology":
+            return [
+                "bash",
+                str(script),
+                str(self.dem_file),
+                str(output_dir),
+                str(repo_root / "outputs" / "02_geomorphometry"),
+            ]
+        if workflow_key == "stream_network":
+            return [
+                "bash",
+                str(script),
+                str(self.dem_file),
+                str(repo_root / "outputs" / "01_hydrology"),
+                str(output_dir),
+            ]
+        return [
+            "bash",
+            str(script),
+            str(self.dem_file),
+            str(output_dir),
+            str(repo_root / "outputs" / "02_geomorphometry"),
+        ]
 
     def run_workflow(self, workflow_key: str) -> tuple[bool, float, str]:
         """
@@ -155,34 +190,33 @@ class WorkflowManager:
             Tuple of (success, duration, log_file)
         """
         workflow = self.workflows[workflow_key]
-        script = workflow["script"]
         name = workflow["name"]
 
-        # Make script executable
-        self.make_executable(script)
-
-        # Create log file
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        log_file = self.log_dir / f"{workflow_key}_{timestamp}.log"
+        sequence = next(self._log_sequence)
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        log_file = self.log_dir / (
+            f"{workflow_key}_{timestamp}_{os.getpid()}_{sequence:06d}.log"
+        )
 
         self.print_status(f"Starting {name}...")
         start_time = time.time()
 
+        process: subprocess.Popen[str] | None = None
         try:
             with open(log_file, "w") as log:
-                # Build command with DEM file and output directory arguments
-                cmd = ["bash", script, str(self.dem_file), workflow["output_dir"]]
-
-                # For morphometry workflow, also pass geomorphometry directory
-                if workflow_key == "morphometry":
-                    cmd.append("outputs/02_geomorphometry")
-
+                cmd = self.build_workflow_command(workflow_key)
+                process_options = (
+                    {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+                    if os.name == "nt"
+                    else {"start_new_session": True}
+                )
                 process = subprocess.Popen(
                     cmd,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     text=True,
                     bufsize=1,
+                    **process_options,
                 )
 
                 # Stream output to console and log file
@@ -191,6 +225,8 @@ class WorkflowManager:
                     log.write(line)
 
                 process.wait()
+                if process.stdout is not None:
+                    process.stdout.close()
                 duration = time.time() - start_time
 
                 if process.returncode == 0:
@@ -202,7 +238,45 @@ class WorkflowManager:
                     )
                     return False, duration, str(log_file)
 
-        except Exception as e:
+        except BaseException as e:
+            if process is not None:
+                if os.name == "posix":
+                    try:
+                        os.killpg(process.pid, signal.SIGTERM)
+                    except (OSError, subprocess.SubprocessError):
+                        pass
+                else:
+                    taskkill_result = None
+                    try:
+                        taskkill_result = subprocess.run(
+                            ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            check=False,
+                            timeout=1,
+                        )
+                    except (OSError, subprocess.SubprocessError):
+                        pass
+                    if taskkill_result is None or taskkill_result.returncode != 0:
+                        try:
+                            process.send_signal(signal.CTRL_BREAK_EVENT)
+                        except (OSError, subprocess.SubprocessError):
+                            pass
+                try:
+                    process.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    if os.name == "posix":
+                        try:
+                            os.killpg(process.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                    else:
+                        process.kill()
+                    process.wait()
+                if process.stdout is not None:
+                    process.stdout.close()
+            if not isinstance(e, Exception):
+                raise
             duration = time.time() - start_time
             self.print_error(f"{name} failed with exception: {e}")
             return False, duration, str(log_file)
@@ -218,21 +292,15 @@ class WorkflowManager:
         results: dict[str, WorkflowResult | float] = {}
         total_start = time.time()
 
-        for workflow_key in workflow_keys:
+        for workflow_key in list(workflow_keys):
             success, duration, log_file = self.run_workflow(workflow_key)
             results[workflow_key] = WorkflowResult(
                 success=success,
                 duration=duration,
                 log_file=log_file,
             )
-
-            # Skip stream_network if hydrology failed
-            if workflow_key == "hydrology" and not success:
-                self.print_warning(
-                    "Skipping stream network analysis (hydrology failed)"
-                )
-                if "stream_network" in workflow_keys:
-                    workflow_keys.remove("stream_network")
+            if not success:
+                break
 
         total_duration = time.time() - total_start
         results["total_duration"] = total_duration
@@ -295,15 +363,17 @@ class WorkflowManager:
         print("\n" + "-" * 80)
         print("Output file counts:")
         for key in self.workflows.keys():
-            output_dir = Path(self.workflows[key]["output_dir"])
+            output_dir = repo_root / self.workflows[key]["output_dir"]
             if output_dir.exists():
-                file_count = len(list(output_dir.rglob("*")))
+                file_count = sum(
+                    1 for path in output_dir.rglob("*") if path.is_file()
+                )
                 print(f"  {key:20} {file_count:4} files")
 
         print("\n" + "=" * 80 + "\n")
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(
         description="WhiteboxTools Workflow Manager - Note: WhiteboxTools automatically uses all CPU cores",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -343,11 +413,11 @@ Note:
     # List workflows
     if args.list:
         manager.list_workflows()
-        return
+        return 0
 
     # Check prerequisites
     if not manager.check_prerequisites():
-        sys.exit(1)
+        return 1
 
     # Print header
     print("\n" + "=" * 80)
@@ -384,12 +454,19 @@ Note:
 
     else:
         parser.print_help()
-        return
+        return 0
 
     # Print summary
     if results:
         manager.print_summary(results)
 
+    workflow_results = [
+        result
+        for key, result in results.items()
+        if key != "total_duration" and isinstance(result, dict)
+    ]
+    return 0 if all(result["success"] for result in workflow_results) else 1
+
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

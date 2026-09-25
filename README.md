@@ -105,6 +105,9 @@ pixi run hydrology
 pixi run geomorphometry
 pixi run stream-network
 pixi run morphometry
+
+# Run tests
+pixi run test
 ```
 
 Pixi workflow tasks use `dem.tif` in the repository root. To select another
@@ -116,7 +119,7 @@ input path, call the Bash or Python entry points below.
 ./run_all_workflows.sh your_dem.tif
 
 # Run individual workflows
-./01_hydrology.sh your_dem.tif
+./01_hydrology.sh your_dem.tif outputs/01_hydrology outputs/02_geomorphometry
 ./02_geomorphometry.sh your_dem.tif
 ./03_stream_network.sh your_dem.tif
 ./04_morphometry.sh your_dem.tif
@@ -138,11 +141,13 @@ input path, call the Bash or Python entry points below.
 
 ## Current Limitations
 
-- No automated tests or CI are configured.
-- Current runners may mask an inner WhiteboxTools failure; verify logs
-  and expected output files instead of trusting the completion banner.
-- The Python wrapper currently passes incorrect positional arguments to the
-  stream-network workflow. Run `03_stream_network.sh` directly after hydrology.
+- The fake-tool test suite does not replace validation with a representative
+  real DEM; inspect output rasters and logs after processing.
+- Required WhiteboxTools failures return nonzero; optional failures may be
+  reported as warnings.
+- Slope outputs may be absent, so hydrology's slope-based indices are
+  precondition-skipped.
+- Embankment mapping is the runtime optional step and may be skipped.
 - `compare_rasters` in `utils.sh` currently fails to forward its arguments.
 - Tool availability depends on the WhiteboxTools build. Version 2.4.0 does not
   provide every command referenced by these scripts, so check long workflows

@@ -1,4 +1,6 @@
 #!/bin/bash
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/workflow_common.sh"
 
 # ============================================================================
 # MORPHOMETRY AND TERRAIN ANALYSIS WORKFLOW
@@ -104,10 +106,10 @@ whitebox_tools --wd=. -r=EdgeDensity \
 
 # Embankment mapping
 echo "  - Mapping embankments..."
-whitebox_tools --wd=. -r=EmbankmentMapping \
+run_optional_whitebox "embankment mapping" --wd=. -r=EmbankmentMapping \
   --dem="$DEM" \
   -o="$OUTPUT_DIR/embankments.tif" \
-  --road_vec="none" 2>/dev/null || echo "    (Skipped - requires road vector)"
+  --road_vec="none"
 
 # ============================================================================
 # 4. FEATURE PRESERVATION SMOOTHING
