@@ -32,12 +32,14 @@ echo "Hydrology Directory: $HYDRO_DIR"
 echo "Output Directory: $OUTPUT_DIR"
 echo "========================================"
 
-# Check if hydrology outputs exist
-if [ ! -f "$HYDRO_DIR/d8_pointer.tif" ]; then
-  echo "ERROR: Hydrology workflow must be run first!"
-  echo "Run: bash 01_hydrology.sh"
-  exit 1
-fi
+# Check all hydrology outputs used by this workflow before starting tools.
+for required_output in d8_pointer.tif d8_flow_accum.tif dem_breached.tif; do
+  if [ ! -s "$HYDRO_DIR/$required_output" ]; then
+    echo "ERROR: Hydrology output is missing or empty: $HYDRO_DIR/$required_output"
+    echo "Run: bash 01_hydrology.sh $DEM"
+    exit 1
+  fi
+done
 
 # ============================================================================
 # 1. STREAM EXTRACTION

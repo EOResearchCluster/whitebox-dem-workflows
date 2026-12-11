@@ -75,6 +75,10 @@ Requests slope, curvature, roughness, landform, and contour outputs.
 
 ### 3. Stream Network Analysis (`03_stream_network.sh`)
 Uses hydrology outputs to extract, order, and describe stream networks.
+It requires non-empty `d8_pointer.tif`, `d8_flow_accum.tif`, and
+`dem_breached.tif` files in the hydrology output directory; it checks these
+inputs before running any tools. Run hydrology first, or use the all-workflows
+orchestrator, which runs geomorphometry and hydrology before stream analysis.
 
 **Key outputs**: Extracted streams, stream ordering (Strahler, Horton, etc.), profiles, distance metrics
 
@@ -149,9 +153,10 @@ input path, call the Bash or Python entry points below.
   precondition-skipped.
 - Embankment mapping is the runtime optional step and may be skipped.
 - `compare_rasters` in `utils.sh` currently fails to forward its arguments.
-- Tool availability depends on the WhiteboxTools build. Version 2.4.0 does not
-  provide every command referenced by these scripts, so check long workflows
-  with `whitebox_tools --toolhelp=ToolName`.
+- Pixi pins WhiteboxTools 2.4.0, the latest conda-forge release at this update.
+  That release does not provide every command referenced by these workflows; a
+  missing required tool stops its workflow. Check tool availability with
+  `whitebox_tools --toolhelp=ToolName` before a long run.
 
 ## Utility Functions
 ```bash

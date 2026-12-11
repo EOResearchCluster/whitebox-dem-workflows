@@ -273,6 +273,29 @@ class NumberedWorkflowTests(WorkflowTestCase):
         for tool_name in ("WetnessIndex", "StreamPowerIndex", "SedimentTransportIndex"):
             self.assertNotIn(f"fake tool stdout: {tool_name}", result.stdout)
 
+    def test_stream_network_requires_all_hydrology_inputs(self):
+        required_outputs = ("d8_pointer.tif", "d8_flow_accum.tif", "dem_breached.tif")
+        for missing_output in required_outputs:
+            with self.subTest(missing_output=missing_output):
+                hydrology_dir = self.repo / f"hydrology_missing_{missing_output}"
+                stream_network_dir = self.repo / f"stream_network_missing_{missing_output}"
+                hydrology_dir.mkdir(parents=True)
+                for output_name in required_outputs:
+                    if output_name != missing_output:
+                        (hydrology_dir / output_name).write_text(
+                            "sentinel\n", encoding="utf-8"
+                        )
+
+                result = self.run_numbered_workflow(
+                    "03_stream_network.sh",
+                    (self.dem, hydrology_dir, stream_network_dir),
+                )
+
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Hydrology output is missing or empty:", result.stdout)
+                self.assertIn(missing_output, result.stdout)
+                self.assertNotIn("fake tool stdout:", result.stdout)
+
     def test_hydrology_wetness_index_failure_is_required(self):
         hydrology_dir = self.repo / "hydrology"
         geomorphometry_dir = self.repo / "geomorphometry"
