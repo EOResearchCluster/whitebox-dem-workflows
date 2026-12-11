@@ -152,7 +152,6 @@ input path, call the Bash or Python entry points below.
 - Slope outputs may be absent, so hydrology's slope-based indices are
   precondition-skipped.
 - Embankment mapping is the runtime optional step and may be skipped.
-- `compare_rasters` in `utils.sh` currently fails to forward its arguments.
 - Pixi pins WhiteboxTools 2.4.0, the latest conda-forge release at this update.
   That release does not provide every command referenced by these workflows; a
   missing required tool stops its workflow. Check tool availability with

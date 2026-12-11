@@ -187,6 +187,65 @@ class WorkflowCommonTests(WorkflowTestCase):
         self.assertFalse((self.output_dir / "result.tif").exists())
 
 
+class UtilityFunctionTests(WorkflowTestCase):
+    def test_compare_rasters_forwards_both_paths_to_one_python_process(self):
+        fake_python = self.fake_bin / "python3"
+        fake_python.write_text(
+            """#!/bin/bash
+printf 'CALL\\n%s\\n' "$#" >> "$PYTHON_ARGS_CAPTURE"
+for argument in "$@"; do
+  printf '<%s>\\n' "$argument" >> "$PYTHON_ARGS_CAPTURE"
+done
+cat >> "$PYTHON_SOURCE_CAPTURE"
+printf '\\n' >> "$PYTHON_SOURCE_CAPTURE"
+""",
+            encoding="utf-8",
+        )
+        fake_python.chmod(fake_python.stat().st_mode | stat.S_IXUSR)
+        args_capture = self.output_dir / "python_args.txt"
+        source_capture = self.output_dir / "python_source.txt"
+        raster_one = self.repo / "raster one.tif"
+        raster_two = self.repo / "raster two.tif"
+        environment = self.environment.copy()
+        environment.update(
+            {
+                "PATH": f"{self.fake_bin}:{self.environment['PATH']}",
+                "WORKFLOW_ROOT": str(self.repo),
+                "PYTHON_ARGS_CAPTURE": str(args_capture),
+                "PYTHON_SOURCE_CAPTURE": str(source_capture),
+                "RASTER_ONE": str(raster_one),
+                "RASTER_TWO": str(raster_two),
+            }
+        )
+
+        result = subprocess.run(
+            [
+                "bash",
+                "-c",
+                'source "$WORKFLOW_ROOT/utils.sh" && '
+                'compare_rasters "$RASTER_ONE" "$RASTER_TWO"',
+            ],
+            cwd=self.repo,
+            env=environment,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            args_capture.read_text(encoding="utf-8").splitlines(),
+            [
+                "CALL",
+                "3",
+                "<->",
+                f"<{raster_one}>",
+                f"<{raster_two}>",
+            ],
+        )
+        self.assertIn("rasterio.open(r1_path)", source_capture.read_text(encoding="utf-8"))
+
+
 class NumberedWorkflowTests(WorkflowTestCase):
     def run_numbered_workflow(self, script, arguments, fail_tool=None):
         environment = self.environment.copy()

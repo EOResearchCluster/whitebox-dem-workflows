@@ -138,7 +138,7 @@ compare_rasters() {
         return 1
     fi
 
-    python3 << 'PYTHON_SCRIPT'
+    python3 - "$1" "$2" << 'PYTHON_SCRIPT'
 import sys
 import rasterio
 from rasterio.plot import show
@@ -165,7 +165,6 @@ except Exception as e:
     print(f"Error: {e}", file=sys.stderr)
     sys.exit(1)
 PYTHON_SCRIPT
-python3 -c "$PYTHON_SCRIPT" "$1" "$2"
 }
 
 
